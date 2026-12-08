@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deeptrail"
+version = "0.1.0"
+description = "Python SDK and CLI for the DeepTrail investigation API"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["httpx>=0.28.1,<1"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=2.3,<3"]
+
+[project.scripts]
+deeptrail = "deeptrail.cli:main"
+
+[project.urls]
+Homepage = "https://deeptrail.io"
+Documentation = "https://github.com/deeptrailio/deeptrail/blob/main/API.md#python-sdk"
+Source = "https://github.com/deeptrailio/deeptrail"

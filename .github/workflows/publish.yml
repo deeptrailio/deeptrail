@@ -1,0 +1,105 @@
+name: Python package
+
+on:
+  pull_request:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - name: Check release metadata
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import tomllib
+
+          project = tomllib.loads(Path('pyproject.toml').read_text())['project']
+          server = json.loads(Path('server.json').read_text())
+          package, = server['packages']
+          name, version = project['name'], project['version']
+          if (server['version'], package['version'], package['identifier']) != (version, version, name):
+              raise SystemExit('server.json must match the package name and version in pyproject.toml.')
+          runtime_args = {arg['name']: arg['value'] for arg in package['runtimeArguments']}
+          if runtime_args.get('--python') != project['requires-python']:
+              raise SystemExit('The registry launch command must request a supported Python version.')
+          if runtime_args.get('--with') != f'{name}[mcp]=={version}':
+              raise SystemExit('The registry launch command must install the matching MCP extra.')
+          if f"<!-- mcp-name: {server['name']} -->" not in Path(project['readme']).read_text():
+              raise SystemExit('The package README must contain the matching MCP Registry name.')
+          if os.environ['GITHUB_REF_TYPE'] == 'tag' and os.environ['GITHUB_REF_NAME'] != f'v{version}':
+              raise SystemExit(f'The release tag must be v{version}.')
+          PY
+      - name: Build and verify distributions
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+          wheel=(dist/*.whl)
+          python -m pip install "${wheel[0]}[mcp]"
+          python -m unittest discover -s tests
+          deeptrail --version
+          deeptrail start --help
+          deeptrail mcp --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.ref_type == 'tag'
+        with:
+          name: python-distributions
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/deeptrail/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: python-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+
+  publish-mcp:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Wait for the PyPI release
+        run: |
+          version=$(jq -er '.packages[0].version' server.json)
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 5 --max-time 15 \
+            --output /dev/null "https://pypi.org/pypi/deeptrail/$version/json"
+      - name: Install mcp-publisher
+        run: |
+          archive="$RUNNER_TEMP/mcp-publisher_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 --max-time 60 --output "$archive" \
+            https://github.com/modelcontextprotocol/registry/releases/download/v1.8.23/mcp-publisher_linux_amd64.tar.gz
+          printf '%s  %s\n' d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c "$archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" mcp-publisher
+      - name: Publish the MCP Registry listing
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish server.json

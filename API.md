@@ -6,6 +6,7 @@ Build evidence-backed online profile investigations into your application.
 - API origin: `https://deeptrail.io`
 - Collection: `/api/v1/investigations`
 - API keys: [Dashboard](https://deeptrail.io/dashboard)
+- Agent skill: [ZIP bundle](https://deeptrail.io/docs/deeptrail-api-skill.zip) · [SKILL.md](https://deeptrail.io/docs/SKILL.md) · [agent-readable index](https://deeptrail.io/llms.txt)
 - Runnable integration: [deeptrail-api.mjs](https://deeptrail.io/docs/deeptrail-api.mjs) · Node.js 22+, no dependencies
 
 ## Authentication and credits
@@ -21,8 +22,20 @@ Investigations use shared credits. A subscription or purchased plan is not requi
 | POST | `/api/v1/investigations` | 202 JSON admission receipt |
 | GET | `/api/v1/investigations/{id}` | 200 JSON status and terminal result |
 | GET | `/api/v1/investigations/{id}/events` | 200 text/event-stream |
+| GET | `/api/v1/queue` | 200 JSON queue availability |
 
 POST admits a durable job immediately after admission commits, without waiting for research or acquiring a stream slot. Polling and streaming follow the same job. Disconnects never cancel or rerun it.
+
+## Check queue availability
+
+Optionally check availability before submitting. Send a Bearer API key to read the current queue status. The response is `{"status":"accepting"}` or `{"status":"busy"}`.
+
+```bash
+curl --fail-with-body --max-time 15 'https://deeptrail.io/api/v1/queue' \
+  --header "Authorization: Bearer $DEEPTRAIL_API_KEY"
+```
+
+This read-only request uses no investigation credits. The POST response determines whether your investigation was admitted.
 
 ## Create an investigation
 
@@ -30,86 +43,61 @@ Send `Content-Type: application/json` and a saved unique `Idempotency-Key`. The 
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| input | string | A supported HTTPS person-profile URL |
+| input | string | Nonblank raw text, up to 2,000 UTF-16 code units: a public profile URL, handle with platform, or name with context |
 | depth | integer | Any integer 1–20, costing one credit per level |
 
-Do not send `mode` or `stream`. Website Flash/Deep and broader starting-point intake remain separate. Depth controls effort, not certainty. Replace the example URL with your intended public profile.
+Send related clues together in one input field, for example `@ada.vale.demo on Instagram` or `Ada Vale, designer at Fictional Studio`. The backend assesses the clue and may request context or report an unsupported source; do not silently select a person or platform. Do not send `mode` or `stream`: the API uses depth rather than website Flash/Deep. Depth controls effort, not certainty. Replace the fictional clue with your intended subject.
 
 ### cURL
 
 ```bash
-# Save this body and key before submitting. Reuse both on retry.
-curl --request POST 'https://deeptrail.io/api/v1/investigations' \
+curl --fail-with-body --max-time 30 --request POST 'https://deeptrail.io/api/v1/investigations' \
   --header "Authorization: Bearer $DEEPTRAIL_API_KEY" \
+  --header "Idempotency-Key: $DEEPTRAIL_IDEMPOTENCY_KEY" \
   --header 'Content-Type: application/json' \
-  --header 'Idempotency-Key: my-investigation-001' \
-  --data '{"input":"https://x.com/example","depth":5}'
+  --data '{"input":"@ada.vale.demo on Instagram","depth":5}' \
+  --output receipt.json
 ```
 
 ### Python (standard library)
 
 ```python
-# Python 3 · standard library · run on your server
-import json, os, uuid
+# Python 3 · run on your server
+import json, os
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-draft = Path("investigation-request.json")
-if not draft.exists():
-    with draft.open("x") as file:
-        json.dump({
-            "key": str(uuid.uuid4()),
-            "body": {"input": "https://x.com/example", "depth": 5}
-        }, file)
-saved = json.loads(draft.read_text())
-request = Request(
-    "https://deeptrail.io/api/v1/investigations",
-    data=json.dumps(saved["body"]).encode(),
+request = Request("https://deeptrail.io/api/v1/investigations",
+    data=json.dumps({"input": "@ada.vale.demo on Instagram", "depth": 5}).encode(),
     headers={
         "Authorization": "Bearer " + os.environ["DEEPTRAIL_API_KEY"],
+        "Idempotency-Key": os.environ["DEEPTRAIL_IDEMPOTENCY_KEY"],
         "Content-Type": "application/json",
-        "Idempotency-Key": saved["key"]
-    }, method="POST"
-)
+        "User-Agent": "DeepTrail-API-Client/1.0"
+    }, method="POST")
 with urlopen(request, timeout=30) as response:
     if response.status != 202:
-        raise RuntimeError("Expected a 202 admission receipt")
-    receipt = json.load(response)
-Path("investigation-receipt.json").write_text(json.dumps(receipt))
+        raise RuntimeError("Expected an admission receipt")
+    Path("receipt.json").write_text(json.dumps(json.load(response)))
 ```
 
 ### JavaScript (Node.js 22+)
 
 ```javascript
 // Node.js 22+ · run on your server
-import { readFile, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
 
-const draftPath = 'investigation-request.json';
-let saved;
-try {
-  saved = JSON.parse(await readFile(draftPath, 'utf8'));
-} catch (error) {
-  if (error.code !== 'ENOENT') throw error;
-  saved = { key: randomUUID(),
-    body: { input: 'https://x.com/example', depth: 5 } };
-  await writeFile(draftPath, JSON.stringify(saved), { flag: 'wx' });
-}
-const response = await fetch(
-  'https://deeptrail.io/api/v1/investigations', {
-    method: 'POST', redirect: 'error',
-    signal: AbortSignal.timeout(30_000),
-    headers: {
-      Authorization: 'Bearer ' + process.env.DEEPTRAIL_API_KEY,
-      'Content-Type': 'application/json',
-      'Idempotency-Key': saved.key
-    },
-    body: JSON.stringify(saved.body)
-  });
-if (response.status !== 202)
-  throw new Error('Admission failed: HTTP ' + response.status);
-const receipt = await response.json();
-await writeFile('investigation-receipt.json', JSON.stringify(receipt));
+const response = await fetch('https://deeptrail.io/api/v1/investigations', {
+  method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),
+  headers: {
+    Authorization: 'Bearer ' + process.env.DEEPTRAIL_API_KEY,
+    'Idempotency-Key': process.env.DEEPTRAIL_IDEMPOTENCY_KEY,
+    'Content-Type': 'application/json'
+  },
+  body: JSON.stringify({ input: '@ada.vale.demo on Instagram', depth: 5 })
+});
+if (response.status !== 202) throw new Error('HTTP ' + response.status);
+await writeFile('receipt.json', JSON.stringify(await response.json()));
 ```
 
 ### Admission receipt
@@ -178,9 +166,9 @@ Completed returns a full Website 2.0 output. This fictional minimal example pass
         "updatedAt": "2026-11-14T08:08:00Z",
         "streamSequence": 2,
         "seed": {
-          "platform": "x",
-          "input": "https://x.com/example",
-          "normalizedHandle": "example"
+          "platform": "instagram",
+          "input": "@ada.vale.demo on Instagram",
+          "normalizedHandle": "ada.vale.demo"
         },
         "subject": {
           "entityId": "account_example",
@@ -198,11 +186,11 @@ Completed returns a full Website 2.0 output. This fictional minimal example pass
         {
           "id": "account_example",
           "kind": "account",
-          "label": "@example",
+          "label": "@ada.vale.demo",
           "account": {
-            "platform": "x",
-            "handle": "example",
-            "profileUrl": "https://x.com/example"
+            "platform": "instagram",
+            "handle": "ada.vale.demo",
+            "profileUrl": "https://www.instagram.com/ada.vale.demo/"
           },
           "evidence": []
         }
@@ -241,13 +229,9 @@ Execution failure also returns HTTP 200. Check `data.status`, preserve partial f
 ## Stream progress
 
 ```bash
-curl --no-buffer \
-  'https://deeptrail.io/api/v1/investigations/case_0123456789abcdef/events' \
+curl --no-buffer 'https://deeptrail.io/api/v1/investigations/case_0123456789abcdef/events' \
   --header "Authorization: Bearer $DEEPTRAIL_API_KEY" \
   --header 'Accept: text/event-stream'
-
-# On reconnect, add:
-# --header 'Last-Event-ID: <last received event ID>'
 ```
 
 Use fetch streaming or an SDK that can set Authorization and Last-Event-ID. Native browser EventSource cannot attach the custom Bearer header. SSE JSON uses a `data` envelope, independent of the website graph-mutation protocol.
@@ -279,9 +263,9 @@ Only events GET uses a subscriber slot. JSON `429 stream_limited` before SSE hea
 Download [deeptrail-api.mjs](https://deeptrail.io/docs/deeptrail-api.mjs), set DEEPTRAIL_API_KEY in the server environment, then run:
 
 ```bash
-node deeptrail-api.mjs 'https://x.com/example' 5 investigation.json
+node deeptrail-api.mjs '@ada.vale.demo on Instagram' 5 investigation.json
 # Polling only:
-node deeptrail-api.mjs 'https://x.com/example' 5 investigation.json --poll
+node deeptrail-api.mjs '@ada.vale.demo on Instagram' 5 investigation.json --poll
 ```
 
 The example saves body/key before admission, saves the receipt, checks status around SSE reconnections, deduplicates progress, honors retry limits, and falls back on stream saturation. Rerun with the same arguments/state file to recover; use a new file only for an intended new purchase. Its files contain investigation data; keep them private. It validates transport and result structure; validate Website 2.0 records and evidence references before using findings in your application.
@@ -290,6 +274,7 @@ The example saves body/key before admission, saves the receipt, checks status ar
 
 | HTTP | Category | Recovery |
 | --- | --- | --- |
+| 400 / 422 | Check your input | Correct the request or add the context requested by the backend before submitting again. |
 | 401 | Authentication | Use a valid, active API key. |
 | 402 | Insufficient credits | Add credits, then submit your intended investigation. |
 | 403 | Access denied | Check account restrictions. Use X-Request-ID when contacting support. |
@@ -303,8 +288,95 @@ Pre-admission failures use normal HTTP status codes and an error object with cod
 
 ## Results and media
 
+Validate `data.result` against the [complete result JSON Schema](https://deeptrail.io/docs/investigation-output.schema.json). It defines record fields and enums; also enforce stable-ID references and preserve evidence qualifications. The schema applies to result objects, not receipts or the outer status/SSE envelope.
+
 Website 2.0 returns investigation metadata plus entities, relationships, activities, claims, sources, evidence, coverage and warnings. Stable IDs connect records. Preserve observed/inferred qualification, confidence, source provenance and uncertainty. Completion can include warnings, unresolved gaps or a normal budget stop; it does not guarantee exhaustive discovery or identity certainty.
 
 Use signed media links directly, without forwarding the DeepTrail Bearer header to storage. GET status again to refresh expired links while the result remains available. Save needed outputs before expiresAt; reads do not extend availability. Idempotency receipts are retained for seven days. Replaying an expired result returns 410 and does not create another purchase.
 
 Another account's job, non-API job, unknown ID and expired ID all return the same 404. Account key rotation preserves ownership. Website investigation endpoints, events, authentication and Flash/Deep behavior are separate.
+
+## Python SDK
+
+Use Python 3.11 or later. Install from the checkout with `python -m pip install .`, or install with `python -m pip install deeptrail` once the first release is on PyPI. The client reads `DEEPTRAIL_API_KEY` from the environment unless you pass `api_key` explicitly.
+
+```python
+import os
+
+from deeptrail import DeepTrail
+
+client = DeepTrail()
+print(client.check_queue())
+
+# Save a unique key, the exact clue, and the depth before calling this method.
+receipt = client.create_investigation(
+    "@ada.vale.demo on Instagram", 5,
+    idempotency_key=os.environ["DEEPTRAIL_IDEMPOTENCY_KEY"],
+)
+investigation_id = receipt["investigationId"]
+print(client.get_investigation(investigation_id))
+```
+
+Save the receipt after submission. If admission is uncertain, retry the same clue, depth, and key. The create and status methods return the API's `data` object. An unsuccessful HTTP status raises `APIError`, with `status_code`, `code`, `retry_after`, and `request_id` available for recovery and support. Transport failures and invalid responses raise `DeepTrailError`. Job failure appears as `status: failed` in the status response and can include partial findings.
+
+```python
+with client.stream_events(investigation_id) as events:
+    for event in events:
+        print(event["id"], event["event"], event["data"]["status"])
+        if event["event"] in {"completed", "error"}:
+            break
+```
+
+`stream_events` opens one connection. If it closes before a terminal event, check status and resume with `last_event_id` from the last fully received event. Deduplicate IDs after reconnecting and honor `Retry-After` on rate limits.
+
+## Command line
+
+Set `DEEPTRAIL_API_KEY` in your shell, and save a unique `DEEPTRAIL_IDEMPOTENCY_KEY` for the intended submission.
+
+```sh
+deeptrail queue
+deeptrail start '@ada.vale.demo on Instagram' --depth 5 --idempotency-key "$DEEPTRAIL_IDEMPOTENCY_KEY"
+deeptrail status case_0123456789abcdef
+deeptrail events case_0123456789abcdef --last-event-id evt_accepted
+```
+
+Replace the example investigation and event IDs with values from your own run. The CLI writes JSON to standard output. `events` writes one JSON object per line and exits with status 1 if the stream ends before a terminal event. After reading a terminal event, check its job status for success or failure.
+
+## Local MCP server
+
+Install from the checkout with `python -m pip install '.[mcp]'`, or use `python -m pip install 'deeptrail[mcp]'` once the package is on PyPI. Configure your MCP host as follows.
+
+| Setting | Value |
+| --- | --- |
+| Transport | `stdio` |
+| Command | Absolute path to the installed `deeptrail` executable |
+| Arguments | `["mcp"]` |
+| Environment or secret | `DEEPTRAIL_API_KEY` set to your dashboard API key |
+
+Tool discovery works before the API key is configured. To check discovery, use [MCP Inspector](https://github.com/modelcontextprotocol/inspector).
+
+```sh
+npx @modelcontextprotocol/inspector --cli /absolute/path/to/deeptrail mcp --method tools/list
+```
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `check_queue` | None | Queue availability |
+| `create_investigation` | `input`, integer `depth` from 1 to 20, saved `idempotency_key` | Admission receipt. The first admission costs one credit per level. |
+| `get_investigation` | `investigation_id` from the receipt | Job status and available results, including evidence and qualifications |
+
+Use the same `input`, `depth`, and saved `idempotency_key` to recover an uncertain submission. Poll `get_investigation` until the job reaches a terminal status, honoring rate limits.
+
+## Publishing the package and MCP listing
+
+Create a GitHub Actions environment named `pypi` in the organization repository. For the first release, add a pending GitHub Actions Trusted Publisher in your [PyPI account publishing settings](https://pypi.org/manage/account/publishing/). Use these values for the publisher.
+
+| PyPI field | Value |
+| --- | --- |
+| PyPI project name | `deeptrail` |
+| Owner | `deeptrailio` |
+| Repository name | `deeptrail` |
+| Workflow name | `publish.yml` |
+| Environment name | `pypi` |
+
+Keep the version in `pyproject.toml`, both version fields in `server.json`, and the manifest's `deeptrail[mcp]==…` requirement in sync. After committing, push a matching `v` tag (`v0.1.0` for the first release). The release workflow tests the installed wheel, uploads the wheel and source distribution to PyPI through Trusted Publishing, then publishes `io.github.deeptrailio/deeptrail` to the MCP Registry using GitHub Actions OIDC. If the MCP job fails after PyPI succeeds, rerun the failed job from the same tag. See the [PyPI setup guide](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/) and [MCP Registry publishing guide](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/github-actions.mdx).

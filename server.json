@@ -1,0 +1,50 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.deeptrailio/deeptrail",
+  "title": "DeepTrail",
+  "description": "Evidence-backed online profile investigations through the DeepTrail API",
+  "websiteUrl": "https://deeptrail.io",
+  "repository": {
+    "url": "https://github.com/deeptrailio/deeptrail",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "deeptrail",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--python",
+          "value": ">=3.11"
+        },
+        {
+          "type": "named",
+          "name": "--with",
+          "value": "deeptrail[mcp]==0.1.0"
+        }
+      ],
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "DEEPTRAIL_API_KEY",
+          "description": "DeepTrail API key from the account dashboard.",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

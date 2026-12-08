@@ -147,3 +147,12 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Python
+__pycache__/
+*.egg-info/
+.venv/
+/build/
+
+# macOS
+.DS_Store
