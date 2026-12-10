@@ -46,7 +46,9 @@ Read the [complete API reference](API.md) or [online documentation](https://deep
 
 ## Python SDK and CLI
 
-The `deeptrail` package requires Python 3.11 or later. Install from the repository root with `python -m pip install .`, or use `python -m pip install deeptrail` once the package is published to PyPI.
+[![PyPI version](https://img.shields.io/pypi/v/deeptrail)](https://pypi.org/project/deeptrail/)
+
+The `deeptrail` package requires Python 3.11 or later. Install from PyPI with `python -m pip install deeptrail`, or install from the repository root with `python -m pip install .`.
 
 Set `DEEPTRAIL_API_KEY` to your dashboard key. Check queue availability with the SDK or `deeptrail queue`.
 
@@ -60,7 +62,10 @@ See the [SDK and CLI guide](https://github.com/deeptrailio/deeptrail/blob/main/A
 
 ## Local MCP server
 
-Install the MCP extra from the repository root with `python -m pip install '.[mcp]'`. Once published, use `python -m pip install 'deeptrail[mcp]'`.
+[![MCPServers.org listing](https://img.shields.io/badge/MCPServers.org-listed-2563eb)](https://mcpservers.org/servers/deeptrailio/deeptrail)
+[![Official MCP Registry listing](https://img.shields.io/badge/Official_MCP_Registry-listed-2563eb)](https://registry.modelcontextprotocol.io/?q=io.github.deeptrailio%2Fdeeptrail)
+
+Install the MCP extra from PyPI with `python -m pip install 'deeptrail[mcp]'`, or install from the repository root with `python -m pip install '.[mcp]'`.
 
 Configure your MCP host to launch `deeptrail mcp` over stdio and pass `DEEPTRAIL_API_KEY` through its environment or secret settings. Use the absolute path to the installed executable if the host cannot find it on `PATH`.
 
